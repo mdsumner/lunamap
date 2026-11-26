@@ -1,5 +1,5 @@
 # Research helper: dump whole theLIST layers (all features, all fields, native coordinates, full precision) as
-# Esri JSON, paged by object id, and push them to a data branch (not main). Used for data that cannot be reached
+# gzipped Esri JSON, paged by object id, and push them to a data branch (not main). Used for data that cannot be reached
 # from where it is needed. layers: space separated "Service/MapServer/N" relative to Public/.
 name: list-dump
 
@@ -57,6 +57,7 @@ jobs:
                         open("/tmp/out/" + name + ".json", "w"), separators=(",", ":"))
               print(lyr, meta.get("name"), len(ids), "ids", len(feats), "features", sr)
           PY
+          gzip -9 /tmp/out/*.json
           ls -la /tmp/out
       - name: Push to the data branch
         env:
@@ -69,5 +70,5 @@ jobs:
           git rm -rq --cached . 2>/dev/null || true
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           git fetch origin "$BRANCH" 2>/dev/null && git checkout "origin/$BRANCH" -- . 2>/dev/null || true
-          mkdir -p "$DIR" && cp /tmp/out/*.json "$DIR"/
+          mkdir -p "$DIR" && cp /tmp/out/*.json.gz "$DIR"/
           git add "$DIR" && git commit -qm "Dump: ${{ inputs.layers }}" && git push origin "$BRANCH"
