@@ -1,0 +1,73 @@
+# Research helper: dump whole theLIST layers (all features, all fields, native coordinates, full precision) as
+# Esri JSON, paged by object id, and push them to a data branch (not main). Used for data that cannot be reached
+# from where it is needed. layers: space separated "Service/MapServer/N" relative to Public/.
+name: list-dump
+
+on:
+  workflow_dispatch:
+    inputs:
+      layers:
+        description: "space separated, e.g. SearchService/MapServer/5 SearchService/MapServer/6"
+        required: true
+      branch:
+        description: "branch to push the files to"
+        required: true
+      dir:
+        description: "folder on that branch"
+        default: "dump"
+
+permissions:
+  contents: write
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dump
+        env:
+          LAYERS: ${{ inputs.layers }}
+          DIR: ${{ inputs.dir }}
+        run: |
+          mkdir -p /tmp/out
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          root = "https://services.thelist.tas.gov.au/arcgis/rest/services/Public/"
+          def get(url, **q):
+              q["f"] = "json"
+              for i in range(5):
+                  try: return json.load(urllib.request.urlopen(url + "?" + urllib.parse.urlencode(q), timeout=180))
+                  except Exception as e: err = e
+              raise err
+          for lyr in os.environ["LAYERS"].split():
+              base = root + lyr
+              meta = get(base)
+              ids = sorted(get(base + "/query", where="1=1", returnIdsOnly="true")["objectIds"])
+              oid = meta.get("objectIdField") or "OBJECTID"
+              feats = []
+              for i in range(0, len(ids), 500):
+                  chunk = ids[i:i + 500]
+                  j = get(base + "/query", objectIds=",".join(map(str, chunk)), outFields="*", returnGeometry="true")
+                  feats += j.get("features", [])
+                  sr = j.get("spatialReference")
+              name = lyr.replace("/MapServer/", "-").replace("/", "-")
+              json.dump({"layer": lyr, "name": meta.get("name"), "description": meta.get("description"),
+                         "copyrightText": meta.get("copyrightText"), "geometryType": meta.get("geometryType"),
+                         "spatialReference": sr, "fields": meta.get("fields"), "features": feats},
+                        open("/tmp/out/" + name + ".json", "w"), separators=(",", ":"))
+              print(lyr, meta.get("name"), len(ids), "ids", len(feats), "features", sr)
+          PY
+          ls -la /tmp/out
+      - name: Push to the data branch
+        env:
+          BRANCH: ${{ inputs.branch }}
+          DIR: ${{ inputs.dir }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898499+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "$BRANCH" 2>/dev/null && git checkout -B "$BRANCH" "origin/$BRANCH" || git checkout --orphan "$BRANCH"
+          git rm -rq --cached . 2>/dev/null || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          git fetch origin "$BRANCH" 2>/dev/null && git checkout "origin/$BRANCH" -- . 2>/dev/null || true
+          mkdir -p "$DIR" && cp /tmp/out/*.json "$DIR"/
+          git add "$DIR" && git commit -qm "Dump: ${{ inputs.layers }}" && git push origin "$BRANCH"
