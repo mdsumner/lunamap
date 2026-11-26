@@ -1,0 +1,27 @@
+# Research helper: fetch a few URLs and print the start of each response to the log (nothing committed).
+name: url-probe
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "space separated URLs"
+        required: true
+      bytes:
+        description: "characters of each body to print"
+        default: "3000"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          URLS: ${{ inputs.urls }}
+          N: ${{ inputs.bytes }}
+        run: |
+          for u in $URLS; do
+            echo "=== $u"
+            curl -sS -m 120 -D /tmp/h -o /tmp/b -H "Origin: https://mdsumner.github.io" "$u" || true
+            grep -iE "^(HTTP|content-type|content-length|access-control-allow-origin)" /tmp/h || true
+            head -c "$N" /tmp/b; echo
+          done
