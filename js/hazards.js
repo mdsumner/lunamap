@@ -8,9 +8,10 @@
 //             every 5 minutes while on
 //   History   fire history, last impacted in 10 seasons (14) drawn by the server
 //             from zoom 10; all recorded fires at the pin (1) in the panel
-//   Flammability  TASVEG 4.0 Fire Attributes (Public/NaturalEnvironment layer 91):
+//   Flammability  TASVEG 5.0 Fire Attributes (Public/NaturalEnvironmentV2 layer 7):
 //             moderately high, high and very high flammability shaded from zoom 12;
-//             vegetation, flammability, fire sensitivity and FRB treatment at the pin.
+//             vegetation, flammability, fire sensitivity, FRB treatment and tolerable
+//             fire intervals at the pin.
 //             Classes after Pyrke and Marsden-Smedley (2005), Tasforests 16.
 // ---------------------------------------------------------------------------
 var EM = LISTPUB + "EmergencyManagementPublic/MapServer/";
@@ -136,8 +137,8 @@ function lookupHistory(ll, seq) {
   }).catch(function () { if (seq === hazSeq) hazInfo.history = "(lookup failed)"; });
 }
 
-// ---- Flammability (TASVEG 4.0 Fire Attributes) ---------------------------------------
-var NE = LISTPUB + "NaturalEnvironment/MapServer/", TASVEG_FIRE = 91;
+// ---- Flammability (TASVEG 5.0 Fire Attributes) ---------------------------------------
+var NE = LISTPUB + "NaturalEnvironmentV2/MapServer/", TASVEG_FIRE = 7;
 var FLAM_COL = { VH: [183, 28, 28], H: [244, 81, 30], MH: [255, 179, 0] };
 var FLAM_TXT = { VH: "very high", H: "high", MH: "moderately high", M: "moderate", ML: "moderately low", L: "low", N: "not rated" };
 var SENS_TXT = { E: "extreme", VH: "very high", H: "high", M: "moderate", L: "low", N: "not rated" };
@@ -189,11 +190,11 @@ function setFlamStyle(mode) {
   flamTiles.redraw();
 }
 var flamTiles = new FlammTiles("", { tileSize: 512, minZoom: 12, maxZoom: 19, zIndex: 3, opacity: 0.4,
-  attribution: "TASVEG 4.0 &copy; State of Tasmania" });
+  attribution: "TASVEG 5.0 &copy; State of Tasmania" });
 flamTiles.on("tileerror", function () { if (flamTiles.dynamic) { flamTiles.dynamic = false; flamTiles.redraw(); } });
 HAZ.flamm.group.addLayer(flamTiles);
 function lookupFlamm(ll, seq) {
-  var q = atPoint(ll); q.outFields = "VEGCODE,VEGCODE_D,FIREATT,FIRESENS,FLAMMAB,FRB_TREAT";
+  var q = atPoint(ll); q.outFields = "VEGCODE,VEGCODE_D,FIREATT,FIRESENS,FLAMMAB,FRB_TREAT,TFI_LS,TFI_HS,TFI_MAX";
   return fetch(NE + TASVEG_FIRE + "/query?" + Object.keys(q).map(function (k) { return k + "=" + encodeURIComponent(q[k]); }).join("&"))
     .then(function (r) { return r.json(); }).then(function (j) {
       if (seq !== hazSeq) return;
@@ -204,8 +205,17 @@ function lookupFlamm(ll, seq) {
       var fl = FLAM_TXT[a.FLAMMAB] || a.FLAMMAB || "?";
       hazInfo.flamm = fl.charAt(0).toUpperCase() + fl.slice(1) + "; fire sensitivity " +
         (SENS_TXT[a.FIRESENS] || a.FIRESENS || "?") + (a.FRB_TREAT ? "; FRB treatment " + (a.FRB_TREAT === "Y" ? "yes" : a.FRB_TREAT === "N" ? "no" : a.FRB_TREAT) : "");
-      var vd = String(a.VEGCODE_D || ""); hazInfo.veg = vd.charAt(0).toUpperCase() + vd.slice(1) + (a.VEGCODE ? " (" + a.VEGCODE + ")" : "") +
+      // TASVEG 5.0 descriptions start with the code, "(DOB) Eucalyptus obliqua dry forest"; 4.0 ones did not
+      var vd = String(a.VEGCODE_D || "").replace(/^\(\s*[A-Z0-9]+\s*\)\s*/, "");
+      hazInfo.veg = vd.charAt(0).toUpperCase() + vd.slice(1) + (a.VEGCODE ? " (" + a.VEGCODE + ")" : "") +
         (a.FIREATT ? "; fire group " + (FIREATT_TXT[a.FIREATT] || a.FIREATT) : "");
+      // tolerable fire intervals (years): shortest gaps between low- and high-severity fires, longest without fire
+      var yr = function (v) { return v === null || v === undefined || v <= 0 ? null : Math.round(v); };
+      var lo = yr(a.TFI_LS), hi = yr(a.TFI_HS), mx = yr(a.TFI_MAX), t = [];
+      if (lo) t.push("at least " + lo + " yr between low-severity fires");
+      if (hi) t.push((t.length ? "" : "at least ") + hi + " yr between high-severity");
+      if (mx) t.push("at most " + mx + " yr without fire");
+      hazInfo.tfi = t.length ? t.join(", ") : null;
     }).catch(function () { if (seq === hazSeq) hazInfo.flamm = "(lookup failed)"; });
 }
 
@@ -225,6 +235,7 @@ function hazardRows() {
   if (HAZ.history.on && hazInfo.history) rows.push({ k: "Fire history", v: hazInfo.history });
   if (HAZ.flamm.on && hazInfo.flamm) rows.push({ k: "Flammability", v: hazInfo.flamm });
   if (HAZ.flamm.on && hazInfo.veg) rows.push({ k: "Vegetation", v: hazInfo.veg });
+  if (HAZ.flamm.on && hazInfo.tfi) rows.push({ k: "Fire interval", v: hazInfo.tfi });
   return rows;
 }
 function hazardFlags() {
