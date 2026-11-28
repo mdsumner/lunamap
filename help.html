@@ -61,6 +61,7 @@ and can keep maps for use without signal.</p>
   <a href="#grid">Grid refs</a>
   <a href="#draw">Draw</a>
   <a href="#track">Record track</a>
+  <a href="#book">Book pages</a>
   <a href="#offline">Offline</a>
   <a href="#share">Share and print</a>
   <a href="#install">Install</a>
@@ -381,6 +382,21 @@ fix to it as an OwnTracks location message (HTTP mode, with your user name, devi
 afterwards. Fixes made without signal wait on the phone and go later. Your server has to allow this site (CORS). Nothing is sent
 unless you set this up.</li>
 </ul>
+
+<h2 id="book">Book pages</h2>
+<p><b>Tools &gt; Book pages</b> draws the street atlas (<b>SA</b>) or the map book (<b>MB</b>) over the map as printed pages:
+page frames with their numbers, the 500 m squares, and the column letters and row numbers around the page you are on.
+The bar at the top pages through the book: <b>&lt;</b> and <b>&gt;</b> go to the previous and next page in the book's order,
+or type a page number (<code>188</code>, <code>226E</code>) and press Enter. Tapping a page number on the map opens that page,
+and on a keyboard the arrow keys turn pages. The link keeps the book and page, so a shared link opens on the same page.</p>
+<ul>
+<li><b>Street atlas</b>: pages were placed by hand over the towns, each 6 columns (A-F) by 7 rows (1-7) of 500 m squares,
+with a 75 m margin. Neighbouring pages overlap by their margins. Pages with a letter after the number (N, S, E, W, T) are
+extension and inset pages: their squares carry the parent page's number.</li>
+<li><b>Map book</b>: statewide pages of 12 x 18 km on a fixed lattice, 24 columns (A-X) by 36 rows (1-36) of 500 m squares.</li>
+</ul>
+<p>The page tables are kept on the phone (from theLIST, GDA94 / MGA zone 55), so the street atlas and map book rows at the pin,
+and Go to <code>SA-188-C4</code> or <code>MB356 C4</code>, work without signal.</p>
 
 <h2 id="offline">Offline maps</h2>
 <ol>

@@ -204,3 +204,22 @@ body.burn .menubox button.bo, body.burn #burnmode { background:#fff3e0; border-c
 #trsheet .trset input[data-k] { width:4.5em; }
 #trsheet #trout { color:#5d4037; margin:4px 0; }
 @media print { #trbadge { display:none !important; } }
+#bkbar { position:absolute; left:50%; transform:translateX(-50%); z-index:1001; display:none; align-items:center; gap:4px;
+  background:rgba(255,255,255,.95); border:1px solid #999; border-radius:10px; padding:4px 6px; box-shadow:0 1px 6px rgba(0,0,0,.3);
+  font:13px system-ui, sans-serif; max-width:calc(100vw - 20px); }
+#bkbar button { font:inherit; font-size:14px; padding:4px 9px; border:1px solid #999; border-radius:6px; background:#fff; cursor:pointer; }
+#bkbar .seg button { border-radius:0; margin-right:-1px; }
+#bkbar .seg button:first-child { border-radius:6px 0 0 6px; } #bkbar .seg button:last-child { border-radius:0 6px 6px 0; }
+#bkbar .seg button.on { background:#37474f; color:#fff; border-color:#37474f; }
+#bkbar input { width:4.2em; font:inherit; font-size:15px; text-align:center; padding:4px; border:1px solid #999; border-radius:6px; }
+#bkbar #bkof { color:#666; font-size:12px; white-space:nowrap; }
+#bkbar #bkclose { border:0; background:none; font-size:18px; padding:0 4px; }
+.bklab { background:none; border:0; }
+.bklab span { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; font:600 12px system-ui, sans-serif;
+  text-shadow:0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; pointer-events:auto; }
+.bklab.sa span { color:#1565c0; } .bklab.mb span { color:#6d4c41; }
+.bklab.bkpage span { font-size:11px; background:rgba(255,255,255,.8); border-radius:4px; padding:0 3px; cursor:pointer; }
+.bklab.bkcorner span { transform:translate(-100%,-100%) translate(-6px,-6px); font-size:12px; background:rgba(255,255,255,.85); border-radius:3px; padding:0 3px; cursor:pointer; }
+.bklab.cur span { background:#37474f; color:#fff; text-shadow:none; }
+.bklab.bkm span { font-size:13px; font-weight:700; pointer-events:none; }
+@media print { #bkbar { display:none !important; } }

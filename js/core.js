@@ -212,7 +212,7 @@ function writeHash() {
   var c = map.getCenter();
   var h = "#" + map.getZoom() + "/" + c.lat.toFixed(5) + "/" + c.lng.toFixed(5) + "/" +
     (sel.value || "topo") + (gridOn ? ",g" : "") + (parcelsOn ? "" : ",np") +
-    (OVERLAYS && OVERLAYS.water && OVERLAYS.water.on ? ",w" : "") + (OVERLAYS && OVERLAYS.gates && OVERLAYS.gates.on ? ",b" : "") + (OVERLAYS && OVERLAYS.stations && OVERLAYS.stations.on ? ",s" : "") + (typeof hazardFlags === "function" ? hazardFlags() : "") + (typeof roadsFlag === "function" ? roadsFlag() : "") + (typeof contourFlag === "function" ? contourFlag() : "") + (typeof toiletFlag === "function" ? toiletFlag() : "") + (typeof lookoutFlag === "function" ? lookoutFlag() : "") + (routeInfo && routeInfo.ok ? ",r" + routeInfo.level : "") + (document.body.classList.contains("explore") ? ",x" : "");
+    (OVERLAYS && OVERLAYS.water && OVERLAYS.water.on ? ",w" : "") + (OVERLAYS && OVERLAYS.gates && OVERLAYS.gates.on ? ",b" : "") + (OVERLAYS && OVERLAYS.stations && OVERLAYS.stations.on ? ",s" : "") + (typeof hazardFlags === "function" ? hazardFlags() : "") + (typeof roadsFlag === "function" ? roadsFlag() : "") + (typeof contourFlag === "function" ? contourFlag() : "") + (typeof toiletFlag === "function" ? toiletFlag() : "") + (typeof lookoutFlag === "function" ? lookoutFlag() : "") + (typeof bookFlag === "function" ? bookFlag() : "") + (routeInfo && routeInfo.ok ? ",r" + routeInfo.level : "") + (document.body.classList.contains("explore") ? ",x" : "");
   if (pin) { var p = pin.getLatLng(); h += "/" + p.lat.toFixed(6) + "/" + p.lng.toFixed(6); }
   history.replaceState(null, "", h);
 }
