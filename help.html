@@ -307,9 +307,14 @@ add tenths across the square, then do the same up from the line below. The pin p
 so you can check your reading.</p>
 
 <h2 id="draw">Draw, export and import</h2>
-<p><b>Tools</b> then <b>Draw</b> opens the drawing tools on the left: line, polygon and point, then edit (move vertices),
+<p><b>Tools</b> then <b>Draw</b> opens the drawing tools on the left: line, polygon, circle and point, then edit (move vertices),
 move whole shapes, and delete. While drawing, tapping the map does not drop the pin.</p>
 <ul>
+  <li><b>Circles:</b> draw one with the circle tool (tap the centre, then tap or drag out the radius), or by radius: type it in
+    <b>Circle of ... m</b> (or e.g. <code>1.5 km</code>), tap <b>Place circle</b>, then tap the map for the centre. Tap a circle to select
+    it: the panel shows radius, diameter, area and centre, <b>Radius</b> sets it exactly, and dragging the selected circle moves it.
+    Circles are saved, shared in sketch links and read back as circles; exports and Copy give them as a 72-point polygon
+    (GeoJSON also carries <code>centre</code> and <code>radius_m</code>).</li>
   <li><b>Snap to</b> (in the Draw panel) chooses what new points and vertices lock onto: other drawings (the default),
     the MGA grid crossings every 1 km, 100 m or 10 m or a spacing of your own (<b>other spacing...</b>, then <b>Change grid spacing</b> to change it; fine spacings need you zoomed in), theLIST roads and tracks (from zoom 13), parcel boundaries (street
     level), or the map points shown by Water, Gates and Stations - or nothing, for free drawing. The chosen layer shows

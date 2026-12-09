@@ -21,13 +21,14 @@ map.pm.setGlobalOptions({
 });
 map.pm.addControls({
   position: "topleft", drawMarker: false, drawCircleMarker: true, drawPolyline: true, drawPolygon: true,
-  drawRectangle: false, drawCircle: false, drawText: false, cutPolygon: false, rotateMode: false,
+  drawRectangle: false, drawCircle: true, drawText: false, cutPolygon: false, rotateMode: false,
   editMode: true, dragMode: true, removalMode: true
 });
 map.pm.toggleControls();        // hidden until Draw is switched on
 
 // ---- geometry helpers ----------------------------------------------------
 function kindOf(layer) {
+  if (layer instanceof L.Circle) return "circle";          // (L.Circle is a kind of L.CircleMarker, so first)
   if (layer instanceof L.CircleMarker) return "point";
   if (layer instanceof L.Polygon) return "polygon";
   return "line";
@@ -46,8 +47,35 @@ function fmtArea(m2) {
   return m2 < 100 ? m2.toFixed(1) + " m2" : m2 < 10000 ? Math.round(m2) + " m2" : (m2 / 10000).toFixed(m2 < 1e6 ? 2 : 1) + " ha";
 }
 function llToC(ll) { return [+ll.lng.toFixed(8), +ll.lat.toFixed(8)]; }
+// a circle as a ring of [lon, lat]: points at the radius on bearings 0, 5, ... 355 degrees
+function circleRing(layer, n) {
+  n = n || 72; var c = layer.getLatLng(), r = layer.getRadius(), R = 6371008.8, d = r / R, rad = Math.PI / 180;
+  var la = c.lat * rad, lo = c.lng * rad, out = [];
+  for (var i = 0; i < n; i++) {
+    var b = 2 * Math.PI * i / n, la2 = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(b));
+    var lo2 = lo + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(la2));
+    out.push([+(lo2 / rad).toFixed(7), +(la2 / rad).toFixed(7)]);
+  }
+  out.push(out[0].slice()); return out;
+}
+// GeoJSON of a drawn shape; a circle goes out as its polygon, with its centre and radius kept as
+// properties so lunamap reads it back as a circle (other software just sees the polygon)
+function shapeGeoJSON(l, prec) {
+  var lab = (l.feature && l.feature.properties.label) || "", k = kindOf(l);
+  if (k === "circle") {
+    var c = l.getLatLng();
+    return { type: "Feature", properties: { label: lab, kind: "circle", radius_m: +l.getRadius().toFixed(2),
+      centre: [+c.lng.toFixed(prec), +c.lat.toFixed(prec)] }, geometry: { type: "Polygon", coordinates: [circleRing(l)] } };
+  }
+  var g = l.toGeoJSON(prec); g.properties = { label: lab, kind: k }; return g;
+}
 function measure(layer) {
   var k = kindOf(layer);
+  if (k === "circle") {
+    var cc = layer.getLatLng(), rr = layer.getRadius(), cr = coords(cc.lat, cc.lng);
+    return "Radius " + fmtLen(rr) + ", diameter " + fmtLen(2 * rr) + ", area " + fmtArea(Math.PI * rr * rr) +
+      "; centre " + cc.lng.toFixed(6) + ", " + cc.lat.toFixed(6) + " (grid ref " + cr[3].v + ")";
+  }
   if (k === "point") {
     var p = layer.getLatLng(), rows = coords(p.lat, p.lng);
     return p.lng.toFixed(6) + ", " + p.lat.toFixed(6) + "  (grid ref " + rows[3].v + ")";
@@ -231,6 +259,9 @@ document.getElementById("dprofcsv").onclick = function () {
 
 function selectDrawn(layer) {
   if (layer !== drawSel) clearProfile();
+  // a selected circle can be dragged to a new centre (other shapes: the Move tool on the left)
+  if (drawSel && drawSel !== layer && drawSel.pm && kindOf(drawSel) === "circle" && drawn.hasLayer(drawSel)) drawSel.pm.disableLayerDrag();
+  if (layer && layer.pm && kindOf(layer) === "circle") layer.pm.enableLayerDrag();
   if (drawSel && drawSel !== layer && drawSel.setStyle) drawSel.setStyle(kindOf(drawSel) === "point" ? POINT_STYLE : DRAW_STYLE);
   drawSel = layer;
   if (layer && layer.setStyle) layer.setStyle(kindOf(layer) === "point" ? { color: "#ffeb3b", weight: 3 } : { color: "#ffb300" });
@@ -240,11 +271,7 @@ function selectDrawn(layer) {
 // ---- persistence ---------------------------------------------------------
 function drawingsGeoJSON() {
   var feats = [];
-  drawn.eachLayer(function (l) {
-    var g = l.toGeoJSON(6);
-    g.properties = { label: (l.feature && l.feature.properties.label) || "", kind: kindOf(l) };
-    feats.push(g);
-  });
+  drawn.eachLayer(function (l) { feats.push(shapeGeoJSON(l, 7)); });
   return { type: "FeatureCollection", features: feats };
 }
 function saveDrawings() {
@@ -259,7 +286,10 @@ function addGeoJSON(gj) {
     var g = f.geometry, t = g.type, c = g.coordinates;
     var swap = function (pt) { return [pt[1], pt[0]]; };
     function add(layer) { adopt(layer, { label: String(label) }); n++; }
-    if (t === "Point") add(L.circleMarker(swap(c), POINT_STYLE));
+    var rad = +(p.radius_m || p.radius || 0);
+    if (rad > 0 && (p.kind === "circle" || t === "Point") && (p.centre || t === "Point"))     // a circle (see shapeGeoJSON)
+      add(L.circle(swap(p.centre || c), L.extend({ radius: rad }, DRAW_STYLE)));
+    else if (t === "Point") add(L.circleMarker(swap(c), POINT_STYLE));
     else if (t === "MultiPoint") c.forEach(function (pt) { add(L.circleMarker(swap(pt), POINT_STYLE)); });
     else if (t === "LineString") add(L.polyline(c.map(swap), DRAW_STYLE));
     else if (t === "MultiLineString") c.forEach(function (l) { add(L.polyline(l.map(swap), DRAW_STYLE)); });
@@ -394,7 +424,10 @@ function showDrawSheet() {
     document.getElementById("dkind").textContent = k.charAt(0).toUpperCase() + k.slice(1);
     if (!profData || profData.layer !== drawSel) document.getElementById("dmeasure").textContent = measure(drawSel);
     var pb = document.getElementById("dprofile");
-    pb.style.display = k === "polygon" ? "none" : "block";
+    pb.style.display = k === "polygon" || k === "circle" ? "none" : "block";
+    document.getElementById("dradrow").style.display = k === "circle" ? "" : "none";
+    var ri = document.getElementById("dradius");
+    if (k === "circle" && document.activeElement !== ri) ri.value = +drawSel.getRadius().toFixed(1);
     if (!pb.disabled) pb.textContent = k === "point" ? "Elevation" : "Profile";
     var inp = document.getElementById("dlabel");
     if (document.activeElement !== inp) inp.value = drawSel.feature.properties.label || "";
@@ -412,6 +445,8 @@ function setDraw(on) {
   else {
     map.pm.disableDraw(); map.pm.disableGlobalEditMode(); map.pm.disableGlobalDragMode(); map.pm.disableGlobalRemovalMode();
     if (drawSel && drawSel.setStyle) drawSel.setStyle(kindOf(drawSel) === "point" ? POINT_STYLE : DRAW_STYLE);
+    if (drawSel && drawSel.pm && kindOf(drawSel) === "circle") drawSel.pm.disableLayerDrag();
+    placeRadius = 0; document.body.classList.remove("dplacing");
     drawSel = null; drawSheet.style.display = "none";
   }
 }
@@ -538,7 +573,8 @@ map.on("moveend", function () { if (drawOn && snapMode !== "drawn" && snapMode !
 
 map.on("pm:create", function (e) {
   var layer = e.layer;
-  if (layer instanceof L.CircleMarker) { layer.setStyle(POINT_STYLE); layer.setRadius(POINT_STYLE.radius); }
+  if (layer instanceof L.Circle) layer.setStyle(DRAW_STYLE);
+  else if (layer instanceof L.CircleMarker) { layer.setStyle(POINT_STYLE); layer.setRadius(POINT_STYLE.radius); }
   adopt(layer); saveDrawings(); selectDrawn(layer);
   var inp = document.getElementById("dlabel"); if (inp) inp.focus();
 });
@@ -547,7 +583,32 @@ map.on("pm:remove", function (e) {
   if (drawSel === e.layer) drawSel = null;
   saveDrawings(); showDrawSheet();
 });
-map.on("click", function () { if (drawOn && !map.pm.globalDrawModeEnabled() && Date.now() - lastFeatureClick > 300) { selectDrawn(null); } });
+map.on("click", function (e) {
+  if (!drawOn || map.pm.globalDrawModeEnabled() || Date.now() - lastFeatureClick <= 300) return;
+  if (placeRadius) {                              // "Circle of N m": the tap is the centre
+    var c = adopt(L.circle(e.latlng, L.extend({ radius: placeRadius }, DRAW_STYLE)));
+    placeRadius = 0; document.getElementById("dplace").classList.remove("on"); document.body.classList.remove("dplacing");
+    saveDrawings(); selectDrawn(c); return;
+  }
+  selectDrawn(null);
+});
+// circles by radius: place a new one, or set the selected one's radius
+var placeRadius = 0;
+function readRadius(v) { var m = /^\s*([\d.]+)\s*(km|m)?\s*$/i.exec(String(v)); if (!m || !(+m[1] > 0)) return 0;
+  return +m[1] * (m[2] && m[2].toLowerCase() === "km" ? 1000 : 1); }
+document.getElementById("dplace").onclick = function () {
+  var r = readRadius(document.getElementById("dradnew").value);
+  if (!r) { toast("Enter a radius in metres (or e.g. 1.5 km)"); return; }
+  map.pm.disableDraw(); placeRadius = r; this.classList.add("on"); document.body.classList.add("dplacing");
+  try { localStorage.setItem("lunamap-circle-radius", document.getElementById("dradnew").value); } catch (er) {}
+  toast("Tap the map for the centre of a " + fmtLen(r) + " radius circle");
+};
+try { var rr0 = localStorage.getItem("lunamap-circle-radius"); if (rr0) document.getElementById("dradnew").value = rr0; } catch (e) {}
+document.getElementById("dradius").addEventListener("change", function () {
+  if (!drawSel || kindOf(drawSel) !== "circle") return;
+  var r = readRadius(this.value); if (!r) { toast("Enter a radius in metres (or e.g. 1.5 km)"); return; }
+  drawSel.setRadius(r); saveDrawings(); showDrawSheet();
+});
 
 document.getElementById("dlabel").addEventListener("input", function () {
   if (!drawSel) return;
@@ -585,7 +646,7 @@ function wktOf(g) {
 }
 function copyDrawings(layers) {
   if (!layers.length) { toast("Nothing drawn yet"); return; }
-  var feats = layers.map(function (l) { var g = l.toGeoJSON(7); return { label: (l.feature && l.feature.properties.label) || "", kind: kindOf(l), geom: g.geometry }; });
+  var feats = layers.map(function (l) { var g = shapeGeoJSON(l, 7); return { label: g.properties.label, kind: g.properties.kind, geom: g.geometry }; });
   var fmt = document.getElementById("dcopyfmt").value, wkts = feats.map(function (f) { return asciiStr(wktOf(f.geom)); });
   var labels = "c(" + feats.map(function (f) { return asciiStr(f.label); }).join(", ") + ")";
   var kinds = "c(" + feats.map(function (f) { return asciiStr(f.kind); }).join(", ") + ")";
@@ -624,7 +685,7 @@ document.getElementById("dclear").onclick = function () {
 // ---- sketch in a link ------------------------------------------------------
 // The drawings travel in the link as ?s=<code>, with the map view in the hash
 // as usual. Code: version "1", "z" (deflate) or "r" (raw), then base64url of
-//   per shape: kind (0 point, 1 line, 2 polygon outer ring), vertex count,
+//   per shape: kind (0 point, 1 line, 2 polygon outer ring, 3 circle: centre, then radius in dm), vertex count,
 //   vertices as zigzag varint deltas at 1e-5 degrees (about 1 m),
 //   label as UTF-8 bytes with a length prefix.
 function sketchBytes(gj) {
@@ -635,7 +696,8 @@ function sketchBytes(gj) {
     var x = Math.round(p[0] * 1e5), y = Math.round(p[1] * 1e5); sv(x - last[0]); sv(y - last[1]); last = [x, y]; }); }
   gj.features.forEach(function (f) {
     var g = f.geometry, lab = new TextEncoder().encode(f.properties.label || "");
-    if (g.type === "Point") { out.push(0); pts([g.coordinates]); }
+    if (f.properties.kind === "circle" && f.properties.centre) { out.push(3); pts([f.properties.centre]); uv(Math.round(f.properties.radius_m * 10)); }
+    else if (g.type === "Point") { out.push(0); pts([g.coordinates]); }
     else if (g.type === "LineString") { out.push(1); pts(g.coordinates); }
     else if (g.type === "Polygon") { out.push(2); pts(g.coordinates[0].slice(0, -1)); }
     else return;
@@ -651,7 +713,9 @@ function sketchFeatures(bytes) {
   function pts() { var n = uv(), a = []; for (var k = 0; k < n; k++) { last = [last[0] + sv(), last[1] + sv()];
     a.push([last[0] / 1e5, last[1] / 1e5]); } return a; }
   while (i < bytes.length) {
-    var kind = bytes[i++], c = pts(), ll = uv(), label = new TextDecoder().decode(bytes.slice(i, i + ll)); i += ll;
+    var kind = bytes[i++], c = pts(), rdm = kind === 3 ? uv() : 0, ll = uv(), label = new TextDecoder().decode(bytes.slice(i, i + ll)); i += ll;
+    if (kind === 3) { feats.push({ type: "Feature", properties: { label: label, kind: "circle", radius_m: rdm / 10, centre: c[0] },
+      geometry: { type: "Point", coordinates: c[0] } }); continue; }
     var geom = kind === 0 ? { type: "Point", coordinates: c[0] } : kind === 1 ? { type: "LineString", coordinates: c } :
                { type: "Polygon", coordinates: [c.concat([c[0]])] };
     feats.push({ type: "Feature", properties: { label: label }, geometry: geom });

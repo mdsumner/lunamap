@@ -133,11 +133,15 @@
 
 <div id="drawsheet" class="sheet">
   <h2><span>Draw</span><button id="dclose" aria-label="Close">x</button></h2>
-  <p class="small" id="dintro">Use the tools on the left: point, line, polygon, then edit, move or delete.
+  <p class="small" id="dintro">Use the tools on the left: point, line, polygon, circle, then edit, move or delete.
     Tap a shape to label it.</p>
+  <div class="acts small" id="dcircle">Circle of <input id="dradnew" type="text" inputmode="decimal" value="100" size="5" aria-label="Radius"> m
+    <button id="dplace" type="button" title="Then tap the map for the centre">Place circle</button></div>
   <div id="dsel">
     <div class="small"><b id="dkind"></b> - <span id="dmeasure"></span></div>
     <label class="small dfield">Label <input id="dlabel" type="text" maxlength="80" placeholder="optional"></label>
+    <label class="small dfield" id="dradrow">Radius <input id="dradius" type="text" inputmode="decimal" size="6"> m
+      <span style="color:#666">(drag the circle to move it)</span></label>
     <div class="acts"><button id="dprofile">Profile</button><button id="dcopyone" title="Copy this shape as code or text for R, Python or GIS (format below)">Copy shape</button><button id="ddelete">Delete shape</button></div>
     <div id="dprof">
       <div id="dprofchart"></div>

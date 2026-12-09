@@ -223,3 +223,6 @@ body.burn .menubox button.bo, body.burn #burnmode { background:#fff3e0; border-c
 .bklab.cur span { background:#37474f; color:#fff; text-shadow:none; }
 .bklab.bkm span { font-size:13px; font-weight:700; pointer-events:none; }
 @media print { #bkbar { display:none !important; } }
+#dcircle input { width:4.5em; }
+body.dplacing #map { cursor: copy; }
+#dplace.on { background:#6a1b9a; color:#fff; }
