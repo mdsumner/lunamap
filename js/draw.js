@@ -67,7 +67,10 @@ function shapeGeoJSON(l, prec) {
     return { type: "Feature", properties: { label: lab, kind: "circle", radius_m: +l.getRadius().toFixed(2),
       centre: [+c.lng.toFixed(prec), +c.lat.toFixed(prec)] }, geometry: { type: "Polygon", coordinates: [circleRing(l)] } };
   }
-  var g = l.toGeoJSON(prec); g.properties = { label: lab, kind: k }; return g;
+  var g = l.toGeoJSON(prec); g.properties = { label: lab, kind: k };
+  if (isFootprint(l)) { var fp = l.feature.properties;
+    L.extend(g.properties, { template: fp.template, centre: fp.centre, length_m: fp.length_m, width_m: fp.width_m, bearing: fp.bearing }); }
+  return g;
 }
 function measure(layer) {
   var k = kindOf(layer);
@@ -123,6 +126,9 @@ function adopt(layer, props) {
     if (e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
     selectDrawn(layer);
   });
+  layer.on("pm:dragend", function () { if (isFootprint(layer)) fpRecentre(layer); });
+  layer.on("pm:markerdragend pm:vertexadded pm:vertexremoved", function () {    // reshaped by hand: an ordinary polygon now
+    if (isFootprint(layer)) { var pp = layer.feature.properties; ["template", "centre", "length_m", "width_m", "bearing"].forEach(function (k) { delete pp[k]; }); } });
   layer.on("pm:edit pm:dragend pm:markerdragend", function () {
     saveDrawings(); if (drawSel === layer) { clearProfile(); showDrawSheet(); } });
   applyLabel(layer);
@@ -260,8 +266,9 @@ document.getElementById("dprofcsv").onclick = function () {
 function selectDrawn(layer) {
   if (layer !== drawSel) clearProfile();
   // a selected circle can be dragged to a new centre (other shapes: the Move tool on the left)
-  if (drawSel && drawSel !== layer && drawSel.pm && kindOf(drawSel) === "circle" && drawn.hasLayer(drawSel)) drawSel.pm.disableLayerDrag();
-  if (layer && layer.pm && kindOf(layer) === "circle") layer.pm.enableLayerDrag();
+  var movable = function (l) { return l && l.pm && (kindOf(l) === "circle" || isFootprint(l)); };
+  if (drawSel && drawSel !== layer && movable(drawSel) && drawn.hasLayer(drawSel)) drawSel.pm.disableLayerDrag();
+  if (movable(layer)) layer.pm.enableLayerDrag();
   if (drawSel && drawSel !== layer && drawSel.setStyle) drawSel.setStyle(kindOf(drawSel) === "point" ? POINT_STYLE : DRAW_STYLE);
   drawSel = layer;
   if (layer && layer.setStyle) layer.setStyle(kindOf(layer) === "point" ? { color: "#ffeb3b", weight: 3 } : { color: "#ffb300" });
@@ -286,6 +293,10 @@ function addGeoJSON(gj) {
     var g = f.geometry, t = g.type, c = g.coordinates;
     var swap = function (pt) { return [pt[1], pt[0]]; };
     function add(layer) { adopt(layer, { label: String(label) }); n++; }
+    if (p.template && FOOTPRINTS[p.template] && p.centre && +p.length_m > 0 && +p.width_m > 0) {     // a footprint (see shapeGeoJSON)
+      var fprops = { template: p.template, centre: p.centre, length_m: +p.length_m, width_m: +p.width_m, bearing: +p.bearing || 0 };
+      adopt(L.polygon(fpLatLngs(fprops), DRAW_STYLE), L.extend(fprops, { label: String(label) })); n++; return;
+    }
     var rad = +(p.radius_m || p.radius || 0);
     if (rad > 0 && (p.kind === "circle" || t === "Point") && (p.centre || t === "Point"))     // a circle (see shapeGeoJSON)
       add(L.circle(swap(p.centre || c), L.extend({ radius: rad }, DRAW_STYLE)));
@@ -426,6 +437,13 @@ function showDrawSheet() {
     var pb = document.getElementById("dprofile");
     pb.style.display = k === "polygon" || k === "circle" ? "none" : "block";
     document.getElementById("dradrow").style.display = k === "circle" ? "" : "none";
+    var fpOn = isFootprint(drawSel); document.getElementById("dfprow").style.display = fpOn ? "" : "none";
+    if (fpOn) { var fpp = drawSel.feature.properties, ft = FOOTPRINTS[fpp.template];
+      document.getElementById("dkind").textContent = ft.name.replace(/ \(.*|, .*/, "");
+      document.getElementById("dfpsized").style.display = ft.edit ? "" : "none";
+      if (document.activeElement.id !== "dfpbear") document.getElementById("dfpbear").value = Math.round(fpp.bearing || 0);
+      if (document.activeElement.id !== "dfpsl") document.getElementById("dfpsl").value = +fpp.length_m.toFixed(2);
+      if (document.activeElement.id !== "dfpsw") document.getElementById("dfpsw").value = +fpp.width_m.toFixed(2); }
     var ri = document.getElementById("dradius");
     if (k === "circle" && document.activeElement !== ri) ri.value = +drawSel.getRadius().toFixed(1);
     if (!pb.disabled) pb.textContent = k === "point" ? "Elevation" : "Profile";
@@ -445,8 +463,8 @@ function setDraw(on) {
   else {
     map.pm.disableDraw(); map.pm.disableGlobalEditMode(); map.pm.disableGlobalDragMode(); map.pm.disableGlobalRemovalMode();
     if (drawSel && drawSel.setStyle) drawSel.setStyle(kindOf(drawSel) === "point" ? POINT_STYLE : DRAW_STYLE);
-    if (drawSel && drawSel.pm && kindOf(drawSel) === "circle") drawSel.pm.disableLayerDrag();
-    placeRadius = 0; document.body.classList.remove("dplacing");
+    if (drawSel && drawSel.pm && (kindOf(drawSel) === "circle" || isFootprint(drawSel))) drawSel.pm.disableLayerDrag();
+    placeRadius = 0; placeFootprint = null; document.body.classList.remove("dplacing");
     drawSel = null; drawSheet.style.display = "none";
   }
 }
@@ -585,6 +603,11 @@ map.on("pm:remove", function (e) {
 });
 map.on("click", function (e) {
   if (!drawOn || map.pm.globalDrawModeEnabled() || Date.now() - lastFeatureClick <= 300) return;
+  if (placeFootprint) {                           // a footprint: the tap is its centre
+    var f = makeFootprint(placeFootprint.key, e.latlng, placeFootprint.L, placeFootprint.W);
+    placeFootprint = null; document.getElementById("dfpplace").classList.remove("on"); document.body.classList.remove("dplacing");
+    saveDrawings(); selectDrawn(f); return;
+  }
   if (placeRadius) {                              // "Circle of N m": the tap is the centre
     var c = adopt(L.circle(e.latlng, L.extend({ radius: placeRadius }, DRAW_STYLE)));
     placeRadius = 0; document.getElementById("dplace").classList.remove("on"); document.body.classList.remove("dplacing");
@@ -592,6 +615,94 @@ map.on("click", function (e) {
   }
   selectDrawn(null);
 });
+
+// ---- footprints: a stadium shape, or something of known size, for scale ---------------------
+// A footprint is a polygon kept with its template, centre, size and bearing (long axis, degrees
+// clockwise from north), so it can be moved, turned and resized. Editing its vertices makes it
+// an ordinary polygon. Sizes of named grounds are playing-field sizes, which vary by source.
+var FOOTPRINTS = {
+  stadium:  { name: "Stadium shape", shape: "capsule", L: 200, W: 100, edit: true },
+  oval:     { name: "Oval (ellipse)", shape: "ellipse", L: 160, W: 130, edit: true },
+  rect:     { name: "Rectangle", shape: "rect", L: 100, W: 50, edit: true },
+  track:    { name: "Athletics track, 400 m (8 lanes)", shape: "track", L: 176.91, W: 92.52 },
+  mcg:      { name: "MCG (AFL field, 160 x 141 m)", shape: "ellipse", L: 160, W: 141 },
+  bellerive:{ name: "Bellerive Oval (AFL field, about 160 x 124 m)", shape: "ellipse", L: 160, W: 124 },
+  soccer:   { name: "Football pitch, 105 x 68 m", shape: "rect", L: 105, W: 68 },
+  pool:     { name: "Olympic pool, 50 x 25 m", shape: "rect", L: 50, W: 25 },
+  tennis:   { name: "Tennis court (doubles), 23.77 x 10.97 m", shape: "rect", L: 23.77, W: 10.97 },
+  basket:   { name: "Basketball court, 28 x 15 m", shape: "rect", L: 28, W: 15 }
+};
+// rings in metres, long axis along y (north) before turning
+function fpRingsM(shape, L, W) {
+  function capsule(L, W, n) {                     // straight sides L - W apart, semicircle ends of radius W/2
+    var r = W / 2, h = Math.max(0, L / 2 - r), out = [];
+    for (var i = 0; i <= n; i++) { var a = Math.PI * i / n; out.push([r * Math.cos(a), h + r * Math.sin(a)]); }
+    for (i = 0; i <= n; i++) { a = Math.PI + Math.PI * i / n; out.push([r * Math.cos(a), -h + r * Math.sin(a)]); }
+    return out;
+  }
+  if (shape === "capsule") return [capsule(L, W, 24)];
+  if (shape === "track") {                        // 84.39 m straights; inside line radius 36.5 m, 8 lanes of 1.22 m
+    var inner = capsule(84.39 + 73, 73, 24).reverse();
+    return [capsule(L, W, 24), inner];
+  }
+  if (shape === "ellipse") { var e = []; for (var i = 0; i < 72; i++) { var t = 2 * Math.PI * i / 72; e.push([W / 2 * Math.cos(t), L / 2 * Math.sin(t)]); } return [e]; }
+  return [[[-W / 2, -L / 2], [W / 2, -L / 2], [W / 2, L / 2], [-W / 2, L / 2]]];
+}
+function fpLatLngs(p) {
+  var b = (p.bearing || 0) * Math.PI / 180, R = 6371008.8, lat0 = p.centre[1] * Math.PI / 180;
+  return fpRingsM(FOOTPRINTS[p.template].shape, p.length_m, p.width_m).map(function (ring) {
+    return ring.map(function (q) {
+      var x = q[0] * Math.cos(b) + q[1] * Math.sin(b), y = -q[0] * Math.sin(b) + q[1] * Math.cos(b);   // turn clockwise
+      return L.latLng(p.centre[1] + y / R * 180 / Math.PI, p.centre[0] + x / (R * Math.cos(lat0)) * 180 / Math.PI);
+    });
+  });
+}
+function isFootprint(l) { return !!(l && l.feature && l.feature.properties.template && FOOTPRINTS[l.feature.properties.template]); }
+function fpRedraw(l) { l.setLatLngs(fpLatLngs(l.feature.properties)); if (l.pm && l.pm.layerDragEnabled && l.pm.layerDragEnabled()) { l.pm.disableLayerDrag(); l.pm.enableLayerDrag(); } }
+function makeFootprint(key, latlng, L_, W_) {
+  var t = FOOTPRINTS[key];
+  var props = { template: key, centre: [+latlng.lng.toFixed(7), +latlng.lat.toFixed(7)],
+    length_m: +(L_ || t.L), width_m: +(W_ || t.W), bearing: 0, label: key === "stadium" || key === "oval" || key === "rect" ? "" : t.name.replace(/ \(.*| ,.*/, "").replace(/,.*/, "") };
+  var layer = L.polygon(fpLatLngs(props), DRAW_STYLE);
+  return adopt(layer, props);
+}
+// after a drag the centre moves with the shape (every footprint is symmetric, so the vertex mean is its centre)
+function fpRecentre(l) {
+  var ring = l.getLatLngs()[0], x = 0, y = 0;
+  ring.forEach(function (q) { x += q.lng; y += q.lat; });
+  l.feature.properties.centre = [+(x / ring.length).toFixed(7), +(y / ring.length).toFixed(7)];
+}
+var placeFootprint = null;
+(function () {
+  var sel = document.getElementById("dfpkind");
+  sel.innerHTML = Object.keys(FOOTPRINTS).map(function (k) { return "<option value='" + k + "'>" + FOOTPRINTS[k].name + "</option>"; }).join("");
+  try { var k0 = localStorage.getItem("lunamap-footprint"); if (k0 && FOOTPRINTS[k0]) sel.value = k0; } catch (e) {}
+  function sync() { document.getElementById("dfpsize").style.display = FOOTPRINTS[sel.value].edit ? "" : "none";
+    var t = FOOTPRINTS[sel.value]; document.getElementById("dfpl").value = t.L; document.getElementById("dfpw").value = t.W; }
+  sel.onchange = function () { try { localStorage.setItem("lunamap-footprint", sel.value); } catch (e) {} sync(); };
+  sync();
+  document.getElementById("dfpplace").onclick = function () {
+    var k = sel.value, t = FOOTPRINTS[k], Lm = t.L, Wm = t.W;
+    if (t.edit) { Lm = readRadius(document.getElementById("dfpl").value); Wm = readRadius(document.getElementById("dfpw").value);
+      if (!Lm || !Wm) { toast("Enter a length and width in metres"); return; }
+      if (t.shape === "capsule" && Wm > Lm) { var sw = Lm; Lm = Wm; Wm = sw; } }
+    map.pm.disableDraw(); placeRadius = 0; document.getElementById("dplace").classList.remove("on");
+    placeFootprint = { key: k, L: Lm, W: Wm }; this.classList.add("on"); document.body.classList.add("dplacing");
+    toast("Tap the map for the centre of the " + t.name.replace(/ \(.*/, "").toLowerCase());
+  };
+  function turn(d) { if (!isFootprint(drawSel)) return; var p = drawSel.feature.properties;
+    p.bearing = ((((p.bearing || 0) + d) % 180) + 180) % 180; fpRedraw(drawSel); saveDrawings(); showDrawSheet(); }
+  document.getElementById("dfpl15").onclick = function () { turn(-15); };
+  document.getElementById("dfpr15").onclick = function () { turn(15); };
+  document.getElementById("dfpbear").addEventListener("change", function () {
+    if (!isFootprint(drawSel)) return; var v = parseFloat(this.value); if (isNaN(v)) return;
+    drawSel.feature.properties.bearing = ((v % 180) + 180) % 180; fpRedraw(drawSel); saveDrawings(); showDrawSheet(); });
+  ["dfpsl", "dfpsw"].forEach(function (id, i) {
+    document.getElementById(id).addEventListener("change", function () {
+      if (!isFootprint(drawSel)) return; var v = readRadius(this.value); if (!v) { toast("Enter a size in metres"); return; }
+      drawSel.feature.properties[i ? "width_m" : "length_m"] = v; fpRedraw(drawSel); saveDrawings(); showDrawSheet(); });
+  });
+})();
 // circles by radius: place a new one, or set the selected one's radius
 var placeRadius = 0;
 function readRadius(v) { var m = /^\s*([\d.]+)\s*(km|m)?\s*$/i.exec(String(v)); if (!m || !(+m[1] > 0)) return 0;
@@ -599,7 +710,8 @@ function readRadius(v) { var m = /^\s*([\d.]+)\s*(km|m)?\s*$/i.exec(String(v)); 
 document.getElementById("dplace").onclick = function () {
   var r = readRadius(document.getElementById("dradnew").value);
   if (!r) { toast("Enter a radius in metres (or e.g. 1.5 km)"); return; }
-  map.pm.disableDraw(); placeRadius = r; this.classList.add("on"); document.body.classList.add("dplacing");
+  map.pm.disableDraw(); placeFootprint = null; document.getElementById("dfpplace").classList.remove("on");
+  placeRadius = r; this.classList.add("on"); document.body.classList.add("dplacing");
   try { localStorage.setItem("lunamap-circle-radius", document.getElementById("dradnew").value); } catch (er) {}
   toast("Tap the map for the centre of a " + fmtLen(r) + " radius circle");
 };

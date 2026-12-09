@@ -315,6 +315,12 @@ move whole shapes, and delete. While drawing, tapping the map does not drop the 
     it: the panel shows radius, diameter, area and centre, <b>Radius</b> sets it exactly, and dragging the selected circle moves it.
     Circles are saved, shared in sketch links and read back as circles; exports and Copy give them as a 72-point polygon
     (GeoJSON also carries <code>centre</code> and <code>radius_m</code>).</li>
+  <li><b>Footprints</b>, for a sense of scale: pick one in the Draw panel, tap <b>Place</b>, then tap the map for its centre.
+    A <b>stadium shape</b> (a rectangle with round ends), an oval or a rectangle at a size you type (length x width); or something
+    of known size: a 400 m athletics track, the MCG and Bellerive Oval (AFL playing fields; published sizes vary a little),
+    a football pitch, an Olympic pool, a tennis court, a basketball court. Tap one to select it: drag it to move it, turn it with
+    <b>-15</b> / <b>+15</b> or a <b>Bearing</b> (of the long axis, from north), and resize the stadium, oval and rectangle. It
+    measures like any polygon. Reshaping its corners with the Edit tool makes it an ordinary polygon.</li>
   <li><b>Snap to</b> (in the Draw panel) chooses what new points and vertices lock onto: other drawings (the default),
     the MGA grid crossings every 1 km, 100 m or 10 m or a spacing of your own (<b>other spacing...</b>, then <b>Change grid spacing</b> to change it; fine spacings need you zoomed in), theLIST roads and tracks (from zoom 13), parcel boundaries (street
     level), or the map points shown by Water, Gates and Stations - or nothing, for free drawing. The chosen layer shows

@@ -226,3 +226,6 @@ body.burn .menubox button.bo, body.burn #burnmode { background:#fff3e0; border-c
 #dcircle input { width:4.5em; }
 body.dplacing #map { cursor: copy; }
 #dplace.on { background:#6a1b9a; color:#fff; }
+#dfoot select { max-width: 13em; }
+#dfoot input, #dfprow input { width: 4em; }
+#dfpplace.on { background:#6a1b9a; color:#fff; }
